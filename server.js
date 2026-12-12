@@ -14,9 +14,6 @@ const {
   CREDITS_PER_PURCHASE = '5' // ওই টাকায় কয়টা ছবির ব্যাকগ্রাউন্ড মোছা যাবে
 } = process.env;
 
-for (const [k, v] of Object.entries({ REMOVEBG_API_KEY, BKASH_USERNAME, BKASH_PASSWORD, BKASH_APP_KEY, BKASH_APP_SECRET, BASE_URL })) {
-  if (!v) { console.error(`${k} সেট করা নেই।`); process.exit(1); }
-}
 
 const BKASH_BASE = BKASH_LIVE === '1'
   ? 'https://tokenized.pay.bka.sh/v1.2.0-beta/tokenized'
