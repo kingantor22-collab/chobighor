@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ছবিঘর – সহজ ফটো এডিটর</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap">
+<style>
+:root{--bg:#eef1f6;--ink:#1b2340;--card:#fff;--line:#d5dbe8;--acc:#f2b01e;--acc-ink:#1b2340;--mute:#5a6585}
+@media (prefers-color-scheme:dark){:root{--bg:#121629;--ink:#eef1f6;--card:#1b2140;--line:#2f3760;--mute:#9aa5c7}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Hind Siliguri',system-ui,sans-serif;line-height:1.5}
+header{padding:20px 16px 8px;max-width:960px;margin:auto}
+h1{margin:0;font-size:1.7rem;letter-spacing:-.01em}
+header p{margin:2px 0 0;color:var(--mute)}
+main{max-width:960px;margin:auto;padding:12px 16px 40px;display:grid;gap:16px;grid-template-columns:1fr}
+@media(min-width:800px){main{grid-template-columns:1.4fr 1fr}}
+.stage{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:center;min-height:300px}
+canvas{max-width:100%;max-height:70vh;border-radius:6px}
+.drop{text-align:center;color:var(--mute)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:12px;align-content:start}
+label{display:grid;gap:2px;font-size:.92rem;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=text]{padding:9px;border:1px solid var(--line);border-radius:8px;font:inherit;background:transparent;color:inherit}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn{font:inherit;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg)}
+.primary{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);padding:12px 16px}
+.pro{border-style:dashed}
+#msg{font-size:.88rem;color:var(--mute);min-height:1.3em}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>ছবিঘর</h1>
+  <p>ছবি আপলোড করুন, সুন্দর করুন, ডাউনলোড করুন।</p>
+</header>
+<main>
+  <section class="stage" id="stage">
+    <label class="drop btn" id="drop">
+      <input type="file" id="file" accept="image/*" class="hide">
+      ছবি বেছে নিন
+    </label>
+    <canvas id="cv" class="hide"></canvas>
+  </section>
+
+  <section class="panel" id="panel">
+    <label>উজ্জ্বলতা <input type="range" id="br" min="50" max="150" value="100"></label>
+    <label>কনট্রাস্ট <input type="range" id="co" min="50" max="150" value="100"></label>
+    <label>রঙের ঘনত্ব <input type="range" id="sa" min="0" max="200" value="100"></label>
+
+    <div>
+      <div style="font-weight:600;margin-bottom:6px">ফিল্টার</div>
+      <div class="row" id="presets"></div>
+    </div>
+
+    <div class="row">
+      <button id="rot">ঘোরান</button>
+      <button id="flip">উল্টান</button>
+      <button id="reset">রিসেট</button>
+    </div>
+
+    <label>লেখা যোগ করুন <input type="text" id="txt" placeholder="যেমন: শুভ জন্মদিন"></label>
+    <label>লেখার আকার <input type="range" id="ts" min="3" max="15" value="7"></label>
+
+    <button id="pay">বিকাশে প্রো নিন</button>
+    <button class="pro" id="bg">ব্যাকগ্রাউন্ড মুছুন (প্রো)</button>
+    <button class="primary" id="dl">ডাউনলোড</button>
+    <div id="msg" role="status"></div>
+  </section>
+</main>
+
+<script>
+/* ===== সেটিংস: এখানে নিজের মতো বদলান ===== */
+const APP_NAME = 'ছবিঘর';
+const PRICE_TAKA = 25;                 // সার্ভারের PRICE_TAKA এর সঙ্গে মিলিয়ে রাখুন
+const API_BG_REMOVE = '/api/remove-bg';
+
+function tok(){ try{ return localStorage.getItem('token') || ''; }catch(e){ return ''; } }
+function isPaid(){ return !!tok(); }
+
+const PRESETS = {
+  'স্বাভাবিক':'none',
+  'সাদা-কালো':'grayscale(1)',
+  'পুরোনো':'sepia(.8)',
+  'উষ্ণ':'sepia(.3) saturate(1.4)',
+  'ঠান্ডা':'hue-rotate(-20deg) saturate(1.1)'
+};
+
+const $ = id => document.getElementById(id);
+$('pay').textContent = `বিকাশে ${PRICE_TAKA} টাকা দিন`;
+const cv = $('cv'), ctx = cv.getContext('2d');
+let img = null, rot = 0, flip = false, preset = 'none';
+
+Object.keys(PRESETS).forEach((k,i)=>{
+  const b = document.createElement('button');
+  b.textContent = k; if(i===0) b.classList.add('on');
+  b.onclick = () => {
+    preset = PRESETS[k];
+    [...$('presets').children].forEach(c=>c.classList.remove('on'));
+    b.classList.add('on'); render();
+  };
+  $('presets').appendChild(b);
+});
+
+function say(t){ $('msg').textContent = t; }
+
+$('file').onchange = e => {
+  const f = e.target.files[0]; if(!f) return;
+  const im = new Image();
+  im.onload = () => {
+    img = im; $('drop').classList.add('hide'); cv.classList.remove('hide');
+    render(); say('');
+  };
+  im.onerror = () => say('ছবিটি খোলা যায়নি। অন্য একটি ছবি দিন।');
+  im.src = URL.createObjectURL(f);
+};
+
+function render(watermark){
+  if(!img) return;
+  const MAX = 2000, s = Math.min(1, MAX/Math.max(img.width,img.height));
+  const iw = img.width*s, ih = img.height*s, swap = rot%180!==0;
+  cv.width = swap ? ih : iw; cv.height = swap ? iw : ih;
+  const f = `brightness(${$('br').value}%) contrast(${$('co').value}%) saturate(${$('sa').value}%) ` + (preset==='none'?'':preset);
+  ctx.save();
+  ctx.filter = f;
+  ctx.translate(cv.width/2, cv.height/2);
+  ctx.rotate(rot*Math.PI/180);
+  ctx.scale(flip?-1:1, 1);
+  ctx.drawImage(img, -iw/2, -ih/2, iw, ih);
+  ctx.restore();
+  ctx.filter = 'none';
+  const t = $('txt').value.trim();
+  if(t){
+    const size = cv.width*$('ts').value/100;
+    ctx.font = `700 ${size}px 'Hind Siliguri', sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.lineWidth = size/8; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.fillStyle = '#fff';
+    ctx.strokeText(t, cv.width/2, cv.height*0.94, cv.width*0.94);
+    ctx.fillText(t, cv.width/2, cv.height*0.94, cv.width*0.94);
+  }
+  if(watermark){
+    const ws = cv.width*0.035;
+    ctx.font = `600 ${ws}px 'Hind Siliguri', sans-serif`;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(APP_NAME, cv.width-ws, ws);
+  }
+}
+
+['br','co','sa','txt','ts'].forEach(id => $(id).oninput = () => render());
+$('rot').onclick = () => { rot = (rot+90)%360; render(); };
+$('flip').onclick = () => { flip = !flip; render(); };
+$('reset').onclick = () => {
+  rot = 0; flip = false; preset = 'none';
+  $('br').value = 100; $('co').value = 100; $('sa').value = 100; $('txt').value = '';
+  [...$('presets').children].forEach((c,i)=>c.classList.toggle('on', i===0));
+  render();
+};
+
+/* ডাউনলোড: ফ্রি হলে ছোট ওয়াটারমার্ক, প্রো হলে পরিষ্কার ছবি */
+$('dl').onclick = () => {
+  if(!img){ say('আগে একটি ছবি বেছে নিন।'); return; }
+  const paid = isPaid();
+  render(!paid);
+  cv.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'chobighor-edited.png';
+    a.click();
+    render();
+    say(paid ? 'ডাউনলোড হয়েছে।' : `ফ্রি ছবিতে ওয়াটারমার্ক থাকে। ওয়াটারমার্ক ছাড়া পেতে ${PRICE_TAKA} টাকা দিন।`);
+  }, 'image/png');
+};
+
+/* বিকাশ পেমেন্ট শুরু */
+$('pay').onclick = async () => {
+  say('বিকাশে নিয়ে যাওয়া হচ্ছে...');
+  try{
+    const r = await fetch('/api/pay/create', {method:'POST'});
+    const d = await r.json();
+    if(!d.bkashURL) throw new Error();
+    location.href = d.bkashURL;
+  }catch(e){ say('পেমেন্ট শুরু করা যায়নি। একটু পরে আবার চেষ্টা করুন।'); }
+};
+
+/* পেমেন্ট শেষে ফিরে এলে টোকেন সংরক্ষণ */
+(function(){
+  const q = new URLSearchParams(location.search);
+  if(q.get('token')){
+    try{ localStorage.setItem('token', q.get('token')); }catch(e){}
+    history.replaceState(null,'',location.pathname);
+    say('পেমেন্ট সফল! এখন ব্যাকগ্রাউন্ড মুছতে পারবেন।');
+  } else if(q.get('pay')==='failed'){
+    history.replaceState(null,'',location.pathname);
+    say('পেমেন্ট সম্পন্ন হয়নি। টাকা কাটা হয়ে থাকলে বিকাশের সাপোর্টে জানান।');
+  }
+})();
+
+/* ব্যাকগ্রাউন্ড মোছা: সার্ভারে পাঠানো হয় */
+$('bg').onclick = async () => {
+  if(!img){ say('আগে একটি ছবি বেছে নিন।'); return; }
+  if(!isPaid()){ say(`এই সুবিধার জন্য আগে ${PRICE_TAKA} টাকা দিন।`); return; }
+  say('কাজ চলছে...');
+  try{
+    const blob = await new Promise(r => { render(); cv.toBlob(r,'image/png'); });
+    const fd = new FormData(); fd.append('image', blob);
+    const res = await fetch(API_BG_REMOVE, {method:'POST', body:fd, headers:{'x-pro-token':tok()}});
+    if(res.status===402){ say('ক্রেডিট শেষ। আবার পেমেন্ট করুন।'); return; }
+    if(res.status===401){ say('পেমেন্ট যাচাই হয়নি। আবার পেমেন্ট করুন।'); return; }
+    if(!res.ok) throw new Error();
+    const left = res.headers.get('x-credits-left');
+    const out = new Image();
+    out.onload = () => { img = out; render(); say('ব্যাকগ্রাউন্ড মুছে গেছে।' + (left!==null ? ` বাকি ক্রেডিট: ${left}` : '')); };
+    out.src = URL.createObjectURL(await res.blob());
+  }catch(e){ say('সার্ভারে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।'); }
+};
+</script>
+</body>
+</html>
